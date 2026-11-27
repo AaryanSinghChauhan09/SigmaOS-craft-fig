@@ -1,0 +1,5 @@
+[component]
+name = "SigmaOS-craft-fig"
+version = "0.1.0"
+category = "craft"
+description = "Craft collaborative vector design canvas for SigmaOS"
