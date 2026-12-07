@@ -1,98 +1,72 @@
 #![forbid(unsafe_code)]
-//! Craft collaborative vector design canvas for SigmaOS
+//! Craft Figma-style component frame and auto-layout engine for SigmaOS.
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-#[derive(Debug, Error)]
-pub enum ComponentError {
-    #[error("entry not found: {0}")]
-    NotFound(String),
-    #[error("invalid configuration: {0}")]
-    InvalidConfig(String),
-    #[error("duplicate entry: {0}")]
-    AlreadyExists(String),
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum FigError {
+    #[error("frame not found: {0}")]
+    FrameNotFound(String),
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub enum EntryStatus {
-    Ready,
-    Running,
-    Stopped,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LayoutDirection {
+    Horizontal,
+    Vertical,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ComponentEntry {
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FigFrame {
     pub id: String,
-    pub label: String,
-    pub status: EntryStatus,
-    pub tags: Vec<String>,
+    pub direction: LayoutDirection,
+    pub gap_px: u32,
+    pub children: Vec<String>,
 }
 
-impl ComponentEntry {
-    pub fn new(id: &str, label: &str) -> Result<Self, ComponentError> {
-        if id.trim().is_empty() {
-            return Err(ComponentError::InvalidConfig("id cannot be empty".into()));
-        }
-        Ok(Self {
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct FigPage {
+    pub frames: Vec<FigFrame>,
+}
+
+impl FigPage {
+    pub fn add_frame(&mut self, id: impl Into<String>, direction: LayoutDirection, gap_px: u32) {
+        self.frames.push(FigFrame {
             id: id.into(),
-            label: label.into(),
-            status: EntryStatus::Ready,
-            tags: Vec::new(),
-        })
+            direction,
+            gap_px,
+            children: Vec::new(),
+        });
     }
 
-    pub fn start(&mut self) {
-        self.status = EntryStatus::Running;
-    }
-
-    pub fn stop(&mut self) {
-        self.status = EntryStatus::Stopped;
-    }
-
-    pub fn add_tag(&mut self, tag: &str) {
-        if !tag.is_empty() {
-            self.tags.push(tag.into());
-        }
-    }
-}
-
-pub struct ComponentRegistry {
-    entries: Vec<ComponentEntry>,
-}
-
-impl ComponentRegistry {
-    pub fn new() -> Self {
-        Self {
-            entries: Vec::new(),
-        }
-    }
-
-    pub fn register(&mut self, entry: ComponentEntry) -> Result<(), ComponentError> {
-        if self.entries.iter().any(|e| e.id == entry.id) {
-            return Err(ComponentError::AlreadyExists(entry.id));
-        }
-        self.entries.push(entry);
+    pub fn append_child(
+        &mut self,
+        frame_id: &str,
+        child: impl Into<String>,
+    ) -> Result<(), FigError> {
+        let frame = self
+            .frames
+            .iter_mut()
+            .find(|f| f.id == frame_id)
+            .ok_or_else(|| FigError::FrameNotFound(frame_id.to_string()))?;
+        frame.children.push(child.into());
         Ok(())
     }
 
-    pub fn get(&self, id: &str) -> Result<&ComponentEntry, ComponentError> {
-        self.entries
+    pub fn to_css_flex(&self, frame_id: &str) -> Result<String, FigError> {
+        let frame = self
+            .frames
             .iter()
-            .find(|e| e.id == id)
-            .ok_or_else(|| ComponentError::NotFound(id.into()))
-    }
-
-    pub fn running_count(&self) -> usize {
-        self.entries
-            .iter()
-            .filter(|e| e.status == EntryStatus::Running)
-            .count()
-    }
-}
-
-impl Default for ComponentRegistry {
-    fn default() -> Self {
-        Self::new()
+            .find(|f| f.id == frame_id)
+            .ok_or_else(|| FigError::FrameNotFound(frame_id.to_string()))?;
+        let dir = match frame.direction {
+            LayoutDirection::Horizontal => "row",
+            LayoutDirection::Vertical => "column",
+        };
+        Ok(format!(
+            "display: flex; flex-direction: {dir}; gap: {}px;",
+            frame.gap_px
+        ))
     }
 }
 
@@ -101,133 +75,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_register_and_get_aaa() {
+    fn test_fig_frame_flex_export_aaa() {
         // Arrange
-        let mut reg = ComponentRegistry::new();
-        let entry = ComponentEntry::new("item-1", "Primary Item").unwrap();
+        let mut page = FigPage::default();
+        page.add_frame("nav", LayoutDirection::Horizontal, 12);
+        page.append_child("nav", "logo").unwrap();
 
         // Act
-        reg.register(entry).unwrap();
+        let css = page.to_css_flex("nav").unwrap();
 
         // Assert
-        assert_eq!(reg.get("item-1").unwrap().label, "Primary Item");
+        assert_eq!(css, "display: flex; flex-direction: row; gap: 12px;");
     }
 
     #[test]
-    fn test_status_lifecycle_aaa() {
+    fn test_missing_frame_fails_fast_aaa() {
         // Arrange
-        let mut reg = ComponentRegistry::new();
-        let mut entry = ComponentEntry::new("svc-1", "Service").unwrap();
-        entry.start();
-        reg.register(entry).unwrap();
+        let mut page = FigPage::default();
 
         // Act
-        let running = reg.running_count();
+        let res = page.append_child("missing", "btn");
 
         // Assert
-        assert_eq!(running, 1);
-    }
-
-    #[test]
-    fn test_duplicate_entry_aaa() {
-        // Arrange
-        let mut reg = ComponentRegistry::new();
-        reg.register(ComponentEntry::new("dup", "First").unwrap())
-            .unwrap();
-
-        // Act
-        let res = reg.register(ComponentEntry::new("dup", "Second").unwrap());
-
-        // Assert
-        assert!(matches!(res, Err(ComponentError::AlreadyExists(_))));
-    }
-
-    #[test]
-    fn test_invalid_empty_id_aaa() {
-        // Arrange / Act
-        let res = ComponentEntry::new("", "Invalid");
-
-        // Assert
-        assert!(matches!(res, Err(ComponentError::InvalidConfig(_))));
-    }
-
-    #[test]
-    fn test_stop_entry() {
-        // Arrange
-        let mut entry = ComponentEntry::new("entry", "Test").unwrap();
-        entry.start();
-        // Act
-        entry.stop();
-        // Assert
-        assert_eq!(entry.status, EntryStatus::Stopped);
-    }
-
-    #[test]
-    fn test_add_tag() {
-        // Arrange
-        let mut entry = ComponentEntry::new("entry", "Test").unwrap();
-        // Act
-        entry.add_tag("tag1");
-        // Assert
-        assert_eq!(entry.tags.len(), 1);
-    }
-
-    #[test]
-    fn test_add_empty_tag_ignored() {
-        // Arrange
-        let mut entry = ComponentEntry::new("entry", "Test").unwrap();
-        // Act
-        entry.add_tag("");
-        // Assert
-        assert!(entry.tags.is_empty());
-    }
-
-    #[test]
-    fn test_entry_status_lifecycle() {
-        // Arrange
-        let mut entry = ComponentEntry::new("entry", "Test").unwrap();
-        // Assert initial
-        assert_eq!(entry.status, EntryStatus::Ready);
-        // Act start
-        entry.start();
-        // Assert
-        assert_eq!(entry.status, EntryStatus::Running);
-        // Act stop
-        entry.stop();
-        // Assert
-        assert_eq!(entry.status, EntryStatus::Stopped);
-    }
-
-    #[test]
-    fn test_running_count_empty() {
-        // Arrange
-        let reg = ComponentRegistry::new();
-        // Act / Assert
-        assert_eq!(reg.running_count(), 0);
-    }
-
-    #[test]
-    fn test_multiple_entries() {
-        // Arrange
-        let mut reg = ComponentRegistry::new();
-        let e1 = ComponentEntry::new("entry-1", "Entry One").unwrap();
-        let e2 = ComponentEntry::new("entry-2", "Entry Two").unwrap();
-        let e3 = ComponentEntry::new("entry-3", "Entry Three").unwrap();
-        // Act
-        reg.register(e1).unwrap();
-        reg.register(e2).unwrap();
-        reg.register(e3).unwrap();
-        // Assert
-        assert!(reg.get("entry-1").is_ok());
-        assert!(reg.get("entry-2").is_ok());
-        assert!(reg.get("entry-3").is_ok());
-    }
-
-    #[test]
-    fn test_entry_status_values() {
-        // Arrange / Assert
-        assert_eq!(EntryStatus::Ready, EntryStatus::Ready);
-        assert_eq!(EntryStatus::Running, EntryStatus::Running);
-        assert_eq!(EntryStatus::Stopped, EntryStatus::Stopped);
+        assert_eq!(res, Err(FigError::FrameNotFound("missing".into())));
     }
 }
