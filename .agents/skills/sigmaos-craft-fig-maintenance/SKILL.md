@@ -1,6 +1,6 @@
 ---
 name: sigmaos-craft-fig-maintenance
-description: Maintain SigmaOS-craft-fig (system): Craft collaborative vector design canvas for SigmaOS
+description: "Maintain SigmaOS-craft-fig (system): Craft collaborative vector design canvas for SigmaOS"
 ---
 
 # SigmaOS-craft-fig Maintenance & Parity Skill
