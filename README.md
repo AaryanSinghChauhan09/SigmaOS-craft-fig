@@ -1,7 +1,7 @@
 # SigmaOS-craft-fig
 
 - **Description:** Craft collaborative vector design canvas for SigmaOS
-- **Language:** Rust · **Maturity:** Consolidated
+- **Language:** rust · **Maturity:** Consolidated
 - **Implementation:** Rust crate — 2 source file(s), ~189 non-empty LOC
 - **Tests:** inline/unit tests detected
 
